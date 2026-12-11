@@ -74,3 +74,22 @@ Usan dos PDFs reales guardados en `tests/` (no consultan a ANP): `ejemplo_simple
 - Los datos de ANP cambian durante el día: dos corridas seguidas pueden diferir en algún arribo.
 - Los ids de puerto y tipo de buque se relevaron en diciembre de 2026. También se puede pasar el id numérico directamente.
 - Correrlo una vez por día como máximo. Es un sistema público sin API.
+
+## Análisis IUU (`analisis/`)
+
+Cruza una corrida con detalle con la Combined IUU Vessel List de TMT ([iuu-vessels.org](https://iuu-vessels.org/Home/Search)) y genera los datos del informe de buques pesqueros e indicadores de pesca INDNR. Solo usa la biblioteca estándar.
+
+```bash
+# 1. lista IUU de TMT con el historial de cada buque (371 fichas, ~10 min; reutiliza las ya bajadas)
+python analisis/tmt_descargar.py                     # -> output/tmt/fichas_tmt.json
+
+# 2. datasets del informe a partir de una corrida con detalle
+python analisis/informe_datos.py output/<corrida> output/tmt/fichas_tmt.json output/<corrida>/informe
+```
+
+`informe_datos.py` escribe un JSON `{rows, meta}` por dataset: `entradas` (entradas reales), `buques` (ficha y puntaje por buque), `alertas` (cada indicador con su evidencia), `cruce_iuu`, `grupos` (llegadas coordinadas) y `descargas_grandes`. Los criterios de cada indicador están al principio del script.
+
+- El cruce usa los nombres, señales y banderas **históricos** de cada ficha: la tabla de búsqueda de TMT solo muestra la señal actual. Una coincidencia de señal puede ser una reasignación del registro: confirmar con el IMO.
+- Las escalas que ANP abre el día 1 a las 00:01 para buques que siguen en puerto no cuentan como entradas.
+- ANP no informa el arte de pesca, y el peso de las operaciones mezcla kg y toneladas.
+- No usa la descarga en Excel de TMT, que pide nombre, correo y organización.
