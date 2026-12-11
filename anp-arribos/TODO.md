@@ -36,7 +36,7 @@ El reporte nuevo **sin detalle** solo trae: puerto, arribo, salida, buque, tipo,
 - puertos anteriores y siguientes, operación prevista
 
 - [x] Encontrado: está en el reporte **con detalle** del SGP.
-- [x] Opción `--detalle`: genera `detalle_arribos.csv` (equivalente a `ListOfVessels.csv`) más `movimientos`, `puertos`, `servicios` y `operaciones`. Ver README.
+- [x] El detalle es el default (`--sin-detalle` para la tabla simple): genera `detalle_arribos.csv` (equivalente a `ListOfVessels.csv`) más `movimientos`, `puertos`, `servicios` y `operaciones`. Ver README.
 - [ ] No trae número IMO ni MMSI: solo nombre y señal distintiva.
 
 ### 3. Ocupación del puerto (`Consulta-ANP-OcupacionPuerto.ps1`)
@@ -66,8 +66,8 @@ El reporte nuevo **sin detalle** solo trae: puerto, arribo, salida, buque, tipo,
 - [ ] Un único punto de entrada para la corrida diaria (por ejemplo `python anp_diario.py`) que haga los puntos 1 a 5.
 - [ ] Programarlo (Programador de tareas de Windows o similar), como máximo una vez por día.
 - [ ] Log por ejecución dentro de `output/AAAAMMDD-HHMMSS/`.
-- [ ] Tests del parser con los PDF guardados (`--from-pdf`), incluyendo el caso de una escala con varios viajes.
+- [x] Tests del parser con los PDF guardados en `tests/`, incluyendo el caso de una escala con varios viajes.
 
 ### 7. Limpieza (al final)
 - [ ] Cuando el flujo en Python esté funcionando, archivar o borrar `powershel-anp-consulta/`, incluido `Consulta-ANP-Arribos-Previstos-Congelada.ps1`, que ya estaba sin usar.
-- [ ] Decidir qué hacer con `anp-arribos/rArribosPrevistos (1).pdf` (no está en git).
+- [x] `rArribosPrevistos (1).pdf` quedó como `tests/ejemplo_detalle.pdf`.

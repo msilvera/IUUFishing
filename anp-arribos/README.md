@@ -12,36 +12,39 @@ playwright install chromium
 ## Uso
 
 ```bash
-# próximos 7 días: Montevideo, pesquero + pesca congelada + reefer + carga general
+# próximos 7 días: Montevideo, pesquero + pesca congelada + reefer + carga general, con detalle
 python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18
+
+# solo la tabla simple (mucho más liviano): genera solo arribos.csv
+python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18 --sin-detalle
+
+# últimos 3 meses con detalle, en consultas de 15 días
+python anp_arribos.py --desde 2026-09-11 --hasta 2026-12-11 --tramo-dias 15 --guardar-pdf pdfs
 
 # solo pesqueros confirmados, guardando los PDF crudos
 python anp_arribos.py --desde 2026-12-01 --hasta 2027-03-31 \
-    --tipo pesquero --solo-confirmados \
-    --out mvd_pesqueros.csv --guardar-pdf pdfs/
+    --tipo pesquero --solo-confirmados --guardar-pdf pdfs
 
-# con detalle: bandera, señal distintiva, puertos anteriores/siguientes, servicios, operaciones
-python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18 --detalle --guardar-pdf pdfs
+# todos los puertos y todos los tipos (conviene --sin-detalle: el detalle de todo es muy pesado)
+python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18 --puerto todos --tipo todas --sin-detalle
 
-# todos los puertos y todos los tipos
-python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18 --puerto todos --tipo todas
-
-# re-parsear PDFs ya bajados (sin tocar el servidor); aplica los mismos filtros de puerto y tipo
+# re-parsear PDFs ya bajados (sin tocar el servidor); aplica los mismos filtros de puerto y tipo,
+# y genera los CSV de detalle si el PDF lo trae
 python anp_arribos.py --from-pdf output/20261211-103000/pdfs/*.pdf
 
 # ver el navegador si algo falla
 python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-12 --headful
 ```
 
-Por defecto consulta **Montevideo** y los tipos que usaba el script PowerShell: **pesquero, pesca congelada, reefer y carga general**. `--tipo` acepta uno o varios. Con un solo tipo, el filtro lo hace ANP; con varios, se hace una sola consulta con todos los tipos y el script filtra las filas.
+Por defecto consulta **Montevideo**, los tipos que usaba el script PowerShell (**pesquero, pesca congelada, reefer y carga general**) y pide el reporte **con detalle**. `--tipo` acepta uno o varios.
 
 Cada ejecución guarda sus resultados en una carpeta nueva, `output/AAAAMMDD-HHMMSS/` (junto al script), así que nada se sobreescribe. `--out` y `--guardar-pdf` con rutas relativas quedan dentro de esa carpeta; con rutas absolutas se respetan. La carpeta base se cambia con `--output-dir`.
 
 Columnas de `arribos.csv`: `puerto, arribo, salida, buque, tipo_buque, escala, viaje, agente, manifiesto_anio, manifiesto_nro`.
 
-### Con `--detalle`
+### Detalle (default)
 
-Pide a ANP el reporte **con detalle** y, además de `arribos.csv`, genera:
+Salvo que se pase `--sin-detalle`, pide a ANP el reporte **con detalle** y, además de `arribos.csv`, genera:
 
 | Archivo | Una fila por | Contenido |
 |---|---|---|
@@ -53,14 +56,21 @@ Pide a ANP el reporte **con detalle** y, además de `arribos.csv`, genera:
 
 Las tablas repetibles se unen con `detalle_arribos.csv` por `puerto, escala, viaje` (también traen `buque`). Fechas en ISO (`2026-10-02 13:00`), decimales con punto. `senal` es la señal distintiva (IRCS), útil para cruzar con listas de buques.
 
-El reporte con detalle es mucho más pesado (unas 100 páginas por 50 pesqueros), así que con varios tipos hace **una consulta por tipo** en lugar de pedir todos y filtrar.
+El reporte con detalle es mucho más pesado (unas 100 páginas por 50 pesqueros), así que con varios tipos hace **una consulta por tipo** (la corrida por defecto de 11 días tarda ~1,5 min). Con `--sin-detalle` y varios tipos hace una sola consulta con todos los tipos y filtra las filas.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Usan dos PDFs reales guardados en `tests/` (no consultan a ANP): `ejemplo_simple.pdf` (sin detalle, 420 arribos de todos los puertos) y `ejemplo_detalle.pdf` (con detalle, 277 pesqueros de Montevideo, 634 páginas). Tardan ~1,5 min.
 
 ## Notas
 
-- Si el rango supera 90 días, se parte en tramos de 90 con 5 s de pausa entre cada uno. Los duplicados se eliminan por puerto + escala + viaje.
-- Sin `--detalle` pide el reporte simple (una línea por arribo), que es liviano.
+- El rango se parte en tramos de `--tramo-dias` (default y máximo 90, el límite de ANP) con 5 s de pausa entre consultas. Los duplicados entre tramos se eliminan por puerto + escala + viaje.
+- **Validación:** cada consulta se controla contra "Cantidad total de registros listados" del PDF y se registra en `validacion.csv` (total del PDF, leídos, líneas sin interpretar, filas de cada sección, `ok`). Si alguna no cierra, el script termina con código de salida 1.
 - Las columnas se ubican por coordenada x (`COLUMNAS`, `COLS_*` en el script) y, en el detalle, las etiquetas se reconocen por estar en negrita. Si ANP cambia el reporte, hay que ajustar esos valores. Con `--guardar-pdf` quedan PDFs para comparar.
-- El script avisa (`AVISO` por stderr) si la cantidad leída no coincide con "Cantidad total de registros listados" del PDF, o si hay líneas de detalle que no supo interpretar.
 - Los datos de ANP cambian durante el día: dos corridas seguidas pueden diferir en algún arribo.
 - Los ids de puerto y tipo de buque se relevaron en diciembre de 2026. También se puede pasar el id numérico directamente.
 - Correrlo una vez por día como máximo. Es un sistema público sin API.

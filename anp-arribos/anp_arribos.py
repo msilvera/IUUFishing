@@ -7,8 +7,8 @@ No hay API pública: el script maneja el formulario web de SGP
 lo convierte a una tabla con pdfplumber.
 
 Uso:
-    python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18      # Montevideo, tipos por defecto
-    python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18 --detalle   # + CSV de detalle
+    python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18      # Montevideo, tipos por defecto, con detalle
+    python anp_arribos.py --desde 2026-12-11 --hasta 2026-12-18 --sin-detalle   # solo arribos.csv (liviano)
     python anp_arribos.py --desde 2026-12-01 --hasta 2027-03-31 --puerto todos --tipo todas
     python anp_arribos.py --from-pdf reporte.pdf          # solo parsear un PDF ya bajado
 
@@ -516,13 +516,19 @@ def main(argv=None) -> int:
     ap.add_argument("--buque", default="", help="filtro por nombre de buque")
     ap.add_argument("--solo-confirmados", action="store_true")
     ap.add_argument("--solo-comercial", action="store_true", help="solo arribos con operación comercial")
-    ap.add_argument("--detalle", action="store_true",
-                    help="pedir el reporte con detalle (bandera, señal, puertos, servicios, operaciones) "
-                         "y generar los CSV de detalle. Es mucho más pesado")
+    det = ap.add_mutually_exclusive_group()
+    det.add_argument("--detalle", dest="detalle", action="store_const", const=True, default=None,
+                     help="(default) pedir el reporte con detalle (bandera, señal, puertos, servicios, "
+                          "operaciones) y generar los CSV de detalle")
+    det.add_argument("--sin-detalle", dest="detalle", action="store_const", const=False,
+                     help="pedir solo el reporte simple (mucho más liviano): genera solo arribos.csv")
     ap.add_argument("--out", type=Path, default=Path("arribos.csv"),
                     help="CSV de salida; si es relativo, va dentro de la carpeta de la ejecución")
     ap.add_argument("--guardar-pdf", type=Path,
                     help="carpeta para los PDF crudos; si es relativa, va dentro de la carpeta de la ejecución")
+    ap.add_argument("--tramo-dias", type=int, default=MAX_DIAS,
+                    help=f"partir el rango en consultas de N días (1-{MAX_DIAS}, default {MAX_DIAS}). "
+                         "Útil con detalle para rangos largos")
     ap.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parent / "output",
                     help="carpeta base de resultados (default: output/ junto al script)")
     ap.add_argument("--from-pdf", type=Path, nargs="+", help="parsear PDFs locales en vez de consultar")
@@ -531,6 +537,8 @@ def main(argv=None) -> int:
 
     if not a.from_pdf and (not (a.desde and a.hasta) or a.desde > a.hasta):
         ap.error("--desde y --hasta son obligatorios y desde <= hasta")
+    if not 1 <= a.tramo_dias <= MAX_DIAS:
+        ap.error(f"--tramo-dias tiene que estar entre 1 y {MAX_DIAS}")
 
     # Validar antes de crear la carpeta de la ejecución
     puerto = _lookup(PUERTOS, a.puerto, "Puerto")
@@ -554,13 +562,28 @@ def main(argv=None) -> int:
     pares: list[tuple[Arribo, Detalle]] = []
     no_leidas: list[str] = []
 
-    def procesar(pdf: bytes, origen: str) -> None:
+    validacion: list[dict] = []
+
+    def procesar(pdf: bytes, origen: str, desde="", hasta="", tipo="") -> None:
+        """Parsea y valida: lo leído tiene que cerrar con el total que declara el PDF."""
         leidos, total, malas = _parsear(pdf)
         pares.extend(leidos)
         no_leidas.extend(malas)
-        if total is not None and total != len(leidos):
-            print(f"AVISO {origen}: el PDF declara {total} registros y se leyeron {len(leidos)}",
-                  file=sys.stderr)
+        # Un PDF sin arribos no trae la línea de total
+        ok = (total == len(leidos) if total is not None else not leidos) and not malas
+        validacion.append({
+            "origen": origen, "desde": desde, "hasta": hasta, "tipo": tipo,
+            "total_pdf": "" if total is None else total, "leidos": len(leidos),
+            "lineas_sin_interpretar": len(malas),
+            "movimientos": sum(len(d.movimientos) for _, d in leidos),
+            "puertos": sum(len(d.puertos) for _, d in leidos),
+            "servicios": sum(len(d.servicios) for _, d in leidos),
+            "operaciones": sum(len(d.operaciones) for _, d in leidos),
+            "ok": "SI" if ok else "NO",
+        })
+        estado = "OK" if ok else "NO CIERRA"
+        print(f"    {estado}: PDF declara {total if total is not None else 0}, leídos {len(leidos)}"
+              + (f", {len(malas)} líneas sin interpretar" if malas else ""), file=sys.stderr)
 
     if a.from_pdf:
         for p in a.from_pdf:
@@ -568,8 +591,9 @@ def main(argv=None) -> int:
     else:
         # El reporte con detalle es pesado: con varios tipos, una consulta por tipo
         # en vez de pedir todos y filtrar.
+        a.detalle = a.detalle is not False  # default: con detalle
         tipos_consulta = sorted(tipos) if a.detalle and len(tipos) > 1 else [tipo_consulta]
-        consultas = [(d, h, t) for d, h in tramos(a.desde, a.hasta) for t in tipos_consulta]
+        consultas = [(d, h, t) for d, h in tramos(a.desde, a.hasta, a.tramo_dias) for t in tipos_consulta]
         for i, (d, h, t) in enumerate(consultas):
             print(f"[{i + 1}/{len(consultas)}] {d} -> {h} tipo={t}", file=sys.stderr)
             pdf = descargar_pdf(d, h, puerto=puerto, tipo=t, buque=a.buque,
@@ -580,7 +604,8 @@ def main(argv=None) -> int:
                 a.guardar_pdf.mkdir(parents=True, exist_ok=True)
                 sufijo = f"_tipo{t}" if len(tipos_consulta) > 1 else ""
                 (a.guardar_pdf / f"arribos_{d}_{h}{sufijo}.pdf").write_bytes(pdf)
-            procesar(pdf, f"{d}->{h} tipo={t}")
+            nombre_tipo = next((n for n, i in TIPOS.items() if i == t), t)
+            procesar(pdf, f"{d}->{h} {nombre_tipo}", d.isoformat(), h.isoformat(), nombre_tipo)
             if i < len(consultas) - 1:
                 time.sleep(PAUSA_ENTRE_TRAMOS)
 
@@ -603,14 +628,28 @@ def main(argv=None) -> int:
     escribir_csv([r for r, _ in unicos], a.out)
     print(f"{len(unicos)} arribos -> {a.out}", file=sys.stderr)
 
-    if a.detalle:
-        if unicos and not any(d.senal or d.estado_escala for _, d in unicos):
-            print("AVISO: el PDF no parece tener detalle (¿se bajó sin --detalle?)", file=sys.stderr)
+    # Consultando: el detalle es el default. Con --from-pdf depende de lo que traiga el PDF.
+    tiene_detalle = any(d.senal or d.estado_escala for _, d in unicos)
+    if a.from_pdf and a.detalle is not False and unicos and not tiene_detalle:
+        if a.detalle:
+            print("AVISO: el PDF no tiene detalle (¿se bajó con --sin-detalle?)", file=sys.stderr)
+        else:
+            print("El PDF no tiene detalle: solo se genera arribos.csv", file=sys.stderr)
+    elif a.detalle is not False:
         cant = escribir_detalle(unicos, a.out.parent)
         print("detalle -> " + ", ".join(f"{k}.csv: {v}" for k, v in cant.items()), file=sys.stderr)
     if no_leidas:
         print(f"AVISO: {len(no_leidas)} líneas de detalle sin interpretar, p.ej.: {no_leidas[:3]}",
               file=sys.stderr)
+
+    _csv(a.out.parent / "validacion.csv", list(validacion[0]) if validacion else ["origen"], validacion)
+    malas = [v for v in validacion if v["ok"] != "SI"]
+    if malas:
+        print(f"ERROR: {len(malas)} de {len(validacion)} consultas no cierran: "
+              + "; ".join(v["origen"] for v in malas) + " (ver validacion.csv)", file=sys.stderr)
+        return 1
+    print(f"Validación OK: {len(validacion)} consultas cierran con el total de su PDF "
+          f"(ver validacion.csv)", file=sys.stderr)
     return 0
 
 
