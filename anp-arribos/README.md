@@ -77,7 +77,7 @@ Usan dos PDFs reales guardados en `tests/` (no consultan a ANP): `ejemplo_simple
 
 ## Análisis IUU (`analisis/`)
 
-Cruza una corrida con detalle con la Combined IUU Vessel List de TMT ([iuu-vessels.org](https://iuu-vessels.org/Home/Search)) y genera los datos del informe de buques pesqueros e indicadores de pesca INDNR. Solo usa la biblioteca estándar.
+Cruza una corrida con detalle con la Combined IUU Vessel List de TMT ([iuu-vessels.org](https://iuu-vessels.org/Home/Search)) y genera los datos del informe de buques pesqueros e indicadores de pesca INDNR. Solo usa la biblioteca estándar, salvo el PDF.
 
 ```bash
 # 1. lista IUU de TMT con el historial de cada buque (371 fichas, ~10 min; reutiliza las ya bajadas)
@@ -85,6 +85,17 @@ python analisis/tmt_descargar.py                     # -> output/tmt/fichas_tmt.
 
 # 2. datasets del informe a partir de una corrida con detalle
 python analisis/informe_datos.py output/<corrida> output/tmt/fichas_tmt.json output/<corrida>/informe
+
+# 3. informe en PDF (requiere playwright), más buques.csv y alertas.csv
+python analisis/informe_pdf.py output/<corrida>/informe
+```
+
+Los textos de análisis del PDF son propios de cada corrida: se leen de `<carpeta_informe>/textos.json` (opcional; las claves están al principio de `informe_pdf.py`). Sin ese archivo salen solo las tablas y los textos fijos.
+
+Para un período largo, bajarlo en tandas con `--guardar-pdf pdfs` y unirlas en una sola corrida (elimina los duplicados y valida cada PDF):
+
+```bash
+python anp_arribos.py --from-pdf output/<tanda1>/pdfs/*.pdf output/<tanda2>/pdfs/*.pdf
 ```
 
 `informe_datos.py` escribe un JSON `{rows, meta}` por dataset: `entradas` (entradas reales), `buques` (ficha y puntaje por buque), `alertas` (cada indicador con su evidencia), `cruce_iuu`, `grupos` (llegadas coordinadas) y `descargas_grandes`. Los criterios de cada indicador están al principio del script.
